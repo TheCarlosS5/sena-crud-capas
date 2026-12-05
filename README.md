@@ -1,180 +1,98 @@
-# Sistema de Gestión Académica SENA — Arquitectura por Capas
+# Gestión Académica SENA · Java
 
-Aplicación web completa organizada en tres capas independientes, migrada desde `json-server` a un backend real en **Java 17 + Spring Boot** conectado a **PostgreSQL en Docker** y consumido desde un cliente web en **HTML, CSS y JavaScript**.
+Aplicación para registrar, buscar, editar y eliminar aprendices y programas de formación. El cliente web utiliza HTML, CSS y JavaScript. La API está hecha con **Java 17 y Spring Boot** y guarda los datos en **PostgreSQL 16**.
 
-- **Repositorio GitHub:** https://github.com/TheCarlosS5/sena-crud-capas
-- **Informe paso a paso:** [Informe_Paso_a_Paso_Arquitectura_Capas.pdf](./Informe_Paso_a_Paso_Arquitectura_Capas.pdf)
+[Versión en Python](https://github.com/TheCarlosS5/sena-crud-python-capas) · [Informe de arquitectura](./Informe_Paso_a_Paso_Arquitectura_Capas.pdf) · [Capturas de la entrega](./evidencias)
 
----
+[Inicio local](#inicio-local) · [API REST](#api-rest) · [Validaciones](#validaciones) · [Límites de peticiones](#límites-de-peticiones) · [Pruebas](#pruebas) · [Arquitectura](#arquitectura)
 
-## 0. Clonar el Repositorio
+## Inicio local
+
+Necesitas Git, Docker con Compose y JDK 17. Usa Python 3 o Live Server para servir el cliente web.
+
+| Servicio | Dirección local |
+|---|---|
+| Cliente web | [http://localhost:5500](http://localhost:5500) |
+| API REST | `http://localhost:8080` |
+| Comprobación de la API y la base de datos | [`GET /health`](http://localhost:8080/health) |
+| PostgreSQL | `127.0.0.1:5433` |
+
+### Preparar el repositorio y la base de datos
 
 ```bash
 git clone https://github.com/TheCarlosS5/sena-crud-capas.git
 cd sena-crud-capas
 ```
 
----
+Si aún necesitas un archivo `.env`, copia la plantilla. En PowerShell, usa `Copy-Item .env.example .env`. En Linux o macOS, usa `cp .env.example .env`. En ese archivo, mantén iguales los pares `DB_NAME` y `POSTGRES_DB`, `DB_USER` y `POSTGRES_USER`, `DB_PASSWORD` y `POSTGRES_PASSWORD`. [Plantilla de configuración](./.env.example)
 
-## 1. Estructura del Proyecto (Arquitectura por Capas)
-
-```text
-sena-crud-capas/
-├── .env.example                 # Plantilla de variables de entorno (segura para Git)
-├── .env                         # Variables reales locales (excluido en .gitignore)
-├── .gitignore                   # Excluye .env, target/, node_modules/ y archivos del IDE
-├── docker-compose.yml           # Contenedor PostgreSQL 16 con persistencia en volumen
-├── README.md                    # Instrucciones de instalación y ejecución
-├── backend/                     # Capa de Lógica y API REST (Spring Boot)
-│   └── src/main/java/com/sena/crud/
-│       ├── config/              # CORS y carga inicial de datos (DataInitializer)
-│       ├── controller/          # Endpoints REST (/health, /api/aprendices, /api/programas)
-│       ├── exception/           # Manejo global de errores HTTP (400, 404, 500)
-│       ├── model/               # Entidades JPA (Aprendiz, Programa)
-│       └── repository/          # Repositorios Spring Data JPA y consultas @Query
-└── front-end/                   # Capa de Presentación (HTML + CSS + JS)
-    ├── index.html
-    ├── css/
-    └── js/
-```
-
----
-
-## 2. Requisitos Previos
-
-- **Docker Desktop** (con soporte para `docker compose`)
-- **Java JDK 17** (`JAVA_HOME` configurado)
-- **Visual Studio Code** (con extensión *Live Server*) o **Python 3 / Node.js** para servir el front-end
-- **Git**
-
----
-
-## 3. Configuración Inicial (`.env`)
-
-Antes de encender la base de datos, copia la plantilla `.env.example` para crear tu archivo `.env` local:
-
-**En Windows (PowerShell):**
-```powershell
-Copy-Item .env.example .env
-```
-
-**En Linux / macOS:**
-```bash
-cp .env.example .env
-```
-
-Edita `.env` con tus credenciales locales (por ejemplo):
-```env
-DB_HOST=localhost
-DB_PORT=5433
-DB_NAME=sena_crud_db
-DB_USER=sena_user
-DB_PASSWORD=sena_password_2026
-
-POSTGRES_DB=sena_crud_db
-POSTGRES_USER=sena_user
-POSTGRES_PASSWORD=sena_password_2026
-```
-
----
-
-## 4. Levantar PostgreSQL en Docker
-
-Desde la raíz del proyecto (`sena-crud-capas/`):
+Desde la raíz del repositorio, inicia PostgreSQL y comprueba que el servicio figure como `healthy`.
 
 ```bash
-docker compose up -d
+docker compose up -d --wait postgres
+docker compose ps postgres
 ```
 
-Verificar que el contenedor esté corriendo y saludable:
-```bash
-docker ps
-```
-Deberías ver el contenedor `sena-postgres-crud` en estado `Up ... (healthy)` escuchando en el puerto `5433`.
+### Ejecutar el backend
 
----
+**Windows (PowerShell)**
 
-## 5. Ejecutar el Backend (Spring Boot)
-
-Entra a la carpeta `backend/` y ejecuta el wrapper de Maven (no requiere tener Maven instalado globalmente).
-
-**En Windows (PowerShell o CMD):**
 ```powershell
 cd backend
 .\mvnw.cmd spring-boot:run
 ```
 
-**En Linux / macOS:**
+**Linux o macOS**
+
 ```bash
 cd backend
-chmod +x mvnw
-./mvnw spring-boot:run
+sh ./mvnw spring-boot:run
 ```
 
-El servidor quedará activo en `http://localhost:8080`. Al arrancar por primera vez, Hibernate crea las tablas `programas` y `aprendices`, y `DataInitializer` inserta datos iniciales si están vacías.
+El wrapper descarga Maven cuando hace falta. Al arrancar, Hibernate prepara las tablas y el inicializador carga datos de ejemplo si están vacías.
 
----
+### Abrir el cliente web
 
-## 6. Abrir el Cliente Web (Front-End)
+En otra terminal, desde la raíz del repositorio, ejecuta estos comandos y abre `http://localhost:5500` en el navegador. En Linux o macOS puedes usar `python3`. También puedes abrir `front-end/index.html` con Live Server.
 
-No abras `index.html` con doble clic (`file://`), porque usa módulos ES (`type="module"`). Sírvelo con un servidor local:
-
-**Opción A — VS Code Live Server (recomendado):**
-1. Abre la carpeta `sena-crud-capas` en VS Code.
-2. Clic derecho en `front-end/index.html` → **Open with Live Server** (se abrirá en `http://127.0.0.1:5500/front-end/` o puerto `5500`).
-
-**Opción B — Con Python (Windows / Linux):**
 ```bash
 cd front-end
-python -m http.server 5500
+python -m http.server 5500 --bind 127.0.0.1
 ```
-Luego abre en el navegador: `http://localhost:5500`.
 
----
+### Ejecutar las imágenes publicadas
 
-## 7. Endpoints Disponibles
-
-| Método | Ruta | Descripción |
-|---|---|---|
-| `GET` | `/health` | Verifica estado del servidor y conexión con PostgreSQL |
-| `GET` | `/api/aprendices` | Lista todos los aprendices |
-| `GET` | `/api/aprendices/{id}` | Consulta un aprendiz por ID (`404` si no existe) |
-| `GET` | `/api/aprendices/buscar?texto=...` | Búsqueda personalizada (`@Query` JPQL) por nombre, apellido o documento |
-| `POST` | `/api/aprendices` | Crea un nuevo aprendiz (`201 Created`) |
-| `PUT` | `/api/aprendices/{id}` | Actualiza un aprendiz existente (`200 OK`) |
-| `PATCH` | `/api/aprendices/{id}` | Actualiza solamente los campos enviados (`200 OK`) |
-| `DELETE` | `/api/aprendices/{id}` | Elimina un aprendiz (`200 OK`) |
-| `GET` | `/api/programas` | Lista todos los programas de formación |
-| `GET` | `/api/programas/{id}` | Consulta un programa por ID |
-| `GET` | `/api/programas/buscar?texto=...` | Búsqueda personalizada (`@Query` JPQL) por nombre, código o nivel |
-| `POST` | `/api/programas` | Crea un nuevo programa (`201 Created`) |
-| `PUT` | `/api/programas/{id}` | Actualiza un programa existente (`200 OK`) |
-| `PATCH` | `/api/programas/{id}` | Actualiza solamente los campos enviados (`200 OK`) |
-| `DELETE` | `/api/programas/{id}` | Elimina un programa (`200 OK`) |
-
----
-
-## 8. Ejecutar Todo el Stack desde Docker Hub
-
-También tienes las imágenes listas en Docker Hub bajo `thecarlos55`:
-- Backend Spring Boot: `thecarlos55/sena-crud-backend:latest` (y `:1.0`)
-- Front-End Nginx: `thecarlos55/sena-crud-frontend:latest` (y `:1.0`)
-
-Para levantar las tres capas completas (`postgres` + `backend` + `frontend`) con un solo comando usando [docker-compose.hub.yml](./docker-compose.hub.yml):
+Con `.env` listo, este Compose descarga las imágenes de la API y el cliente web desde Docker Hub. Para usar el código del repositorio, sigue el inicio local. [Compose de Docker Hub](./docker-compose.hub.yml)
 
 ```bash
 docker compose -f docker-compose.hub.yml up -d
+docker compose -f docker-compose.hub.yml ps
 ```
 
-Luego abre `http://localhost:5500` para el cliente web y `http://localhost:8080/health` para comprobar la API.
+Abre el cliente web y verifica `/health` en las direcciones de la tabla. `docker compose -f docker-compose.hub.yml down` detiene ese stack y conserva el volumen de PostgreSQL.
 
----
+## API REST
 
-## 9. Ejemplos de payload
+En las rutas siguientes, reemplaza `{recurso}` por `aprendices` o `programas`. Los identificadores son enteros positivos.
 
-Envía un objeto JSON con `Content-Type: application/json`. La API devuelve `400` si el objeto contiene claves repetidas o campos desconocidos. El `id` es de solo lectura y el servidor lo asigna al crear un registro. Guarda los ejemplos como `programa.json` y `aprendiz.json`.
+| Método | Ruta | Resultado |
+|---|---|---|
+| `GET` | `/health` | `200` con `status: UP` cuando responde PostgreSQL. `500` con `status: DOWN` si falla la comprobación. |
+| `GET` | `/api/{recurso}` | `200` con los registros ordenados por ID. |
+| `GET` | `/api/{recurso}/buscar?texto=…` | `200` con las coincidencias. Una búsqueda vacía devuelve el listado. |
+| `GET` | `/api/{recurso}/{id}` | `200` con el registro. |
+| `POST` | `/api/{recurso}` | `201` con el registro creado y el `id` asignado. |
+| `PUT` | `/api/{recurso}/{id}` | `200` con el registro actualizado a partir de todos los campos obligatorios. |
+| `PATCH` | `/api/{recurso}/{id}` | `200` con el registro actualizado después de aplicar los campos enviados. |
+| `DELETE` | `/api/{recurso}/{id}` | `200` con el mensaje de confirmación y el `id`. |
 
-**Crear un programa con `POST /api/programas`**
+La búsqueda ignora mayúsculas y minúsculas. En aprendices consulta nombres, apellidos, nombre completo y documento. En programas consulta nombre, código y nivel.
+
+### Crear registros
+
+Guarda estos dos objetos como archivos UTF-8.
+
+**`programa.json`**
 
 ```json
 {
@@ -186,7 +104,7 @@ Envía un objeto JSON con `Content-Type: application/json`. La API devuelve `400
 }
 ```
 
-**Crear un aprendiz con `POST /api/aprendices`**
+**`aprendiz.json`**
 
 ```json
 {
@@ -201,21 +119,49 @@ Envía un objeto JSON con `Content-Type: application/json`. La API devuelve `400
 }
 ```
 
-Desde la carpeta donde guardaste los archivos, ejecuta estos comandos. En Windows, usa `curl.exe`.
+Ejecuta los comandos desde la carpeta donde guardaste los archivos. En PowerShell, usa `curl.exe` en lugar de `curl`.
 
 ```bash
-curl -i -X POST http://localhost:8080/api/programas -H "Content-Type: application/json" --data-binary @programa.json
-curl -i -X POST http://localhost:8080/api/aprendices -H "Content-Type: application/json" --data-binary @aprendiz.json
+curl -i http://localhost:8080/health
+curl -i -X POST http://localhost:8080/api/programas -H "Content-Type: application/json" --data-binary "@programa.json"
+curl -i -X POST http://localhost:8080/api/aprendices -H "Content-Type: application/json" --data-binary "@aprendiz.json"
+curl --get http://localhost:8080/api/programas/buscar --data-urlencode "texto=software"
 ```
 
-Las altas devuelven `201` con el registro y su `id`. Usa el identificador devuelto para consultar, editar o eliminar el recurso. `PUT` recibe todos los campos obligatorios. `PATCH` acepta solo los campos que quieras editar. Por ejemplo, para `PATCH /api/programas/{id}` puedes enviar `{"duracion": 36, "estado": false}`. Si omites el estado al crear un registro, el programa queda en `true` y el aprendiz en `Activo`. En las actualizaciones, el estado que omitas conserva su valor.
+### Consultar y editar el programa creado
 
-| Recurso | Validaciones principales |
+Guarda este objeto como `cambio-programa.json`. Sustituye `123` por el `id` que devolvió el `POST /api/programas`.
+
+```json
+{
+  "duracion": 36,
+  "estado": false
+}
+```
+
+```bash
+curl -i http://localhost:8080/api/programas/123
+curl -i -X PATCH http://localhost:8080/api/programas/123 -H "Content-Type: application/json" --data-binary "@cambio-programa.json"
+```
+
+## Validaciones
+
+| Campo | Regla |
 |---|---|
-| Programas | Nombre de 4 a 120 caracteres, código único de 2 a 20 dígitos, nivel en `Tecnólogo`, `Técnico`, `Especialización` o `Curso Corto`, duración entera de 1 a 48 meses y estado booleano. |
-| Aprendices | Documento único de 5 a 15 dígitos, nombres y apellidos de 2 a 60 caracteres, correo único sin distinguir mayúsculas de hasta 150 caracteres, teléfono de 7 a 15 dígitos con `+` opcional, fecha `AAAA-MM-DD` para edades de 14 a 120 años en Colombia, ciudad de 2 a 60 caracteres y estado `Activo` o `Inactivo`. |
+| Nombre del programa | Entre 4 y 120 caracteres. Comienza por letra o número. |
+| Código del programa | Texto de 2 a 20 dígitos, único. |
+| Nivel | `Tecnólogo`, `Técnico`, `Especialización` o `Curso Corto`. |
+| Duración | Entero de 1 a 48 meses. |
+| Documento | Texto de 5 a 15 dígitos, único y con al menos un dígito distinto de cero. |
+| Nombres y apellidos | De 2 a 60 caracteres por campo. Admiten letras separadas por espacios, guiones o apóstrofos. |
+| Correo | Formato de correo válido, máximo 150 caracteres y único sin distinguir mayúsculas. |
+| Teléfono | Texto de 7 a 15 dígitos, con `+` opcional y algún dígito distinto de cero. |
+| Fecha de nacimiento | Formato `AAAA-MM-DD` y edad entre 14 y 120 años según la fecha de Colombia. |
+| Ciudad | Entre 2 y 60 caracteres. Comienza por una letra. |
 
-El documento y el teléfono deben contener algún dígito distinto de cero. Envía el documento, el código y el teléfono como texto para conservar los ceros iniciales. Los errores de validación o duplicados devuelven `400` con `message` y, cuando corresponde, `fields`. Un identificador válido sin registro devuelve `404`.
+El `estado` del programa es booleano y el del aprendiz admite `Activo` o `Inactivo`. Al crear un registro, puedes omitirlo para usar `true` o `Activo`, respectivamente. En un `PUT` o `PATCH`, el estado omitido conserva su valor.
+
+La API devuelve `400` para datos inválidos, claves repetidas, campos desconocidos o valores duplicados. Devuelve `404` cuando el ID es válido y el registro no existe. Los errores incluyen `message` y, cuando corresponde, un objeto `fields`. Por ejemplo, un correo duplicado devuelve este cuerpo.
 
 ```json
 {
@@ -226,31 +172,87 @@ El documento y el teléfono deben contener algún dígito distinto de cero. Env�
 }
 ```
 
----
+## Límites de peticiones
 
-## 10. Pruebas automatizadas y de carga
+Los límites se aplican a `/api/**`. Cada petición debe caber en la cuota de su cliente y en la cuota global de su grupo, tanto para listar y buscar como para escribir. Los intentos admitidos también consumen cuota cuando terminan en un error de validación.
 
-Con Docker activo, ejecuta desde la raíz del repositorio:
+| Variable en `.env` | Valor inicial | Medida |
+|---|---:|---|
+| `API_RATE_WINDOW_SECONDS` | 60 | Segundos por ventana fija. |
+| `API_READS_PER_CLIENT` | 240 | Consultas `GET` y `HEAD` por IP y ventana. |
+| `API_WRITES_PER_CLIENT` | 120 | Escrituras por IP y ventana. |
+| `API_READS_GLOBAL` | 2.400 | Consultas de todos los clientes por ventana. |
+| `API_WRITES_GLOBAL` | 1.200 | Escrituras de todos los clientes por ventana. |
+| `API_MAX_BODY_BYTES` | 16.384 | Tamaño máximo del cuerpo en bytes. |
+
+`/health` y `OPTIONS` quedan fuera de las cuotas. Cada proceso mantiene sus propios contadores en memoria y usa la dirección de la conexión. Si colocas un proxy delante de la API, las conexiones que lleguen desde la misma IP del proxy comparten cuota. Un reinicio reinicia los contadores.
+
+Si se agota una cuota, la API devuelve `429 Too Many Requests` y `Retry-After` indica cuántos segundos faltan para la siguiente ventana. El cliente web muestra esa espera. Un cuerpo demasiado grande recibe `413` y un término de búsqueda de más de 200 caracteres recibe `400` con el campo `texto`.
+
+## Pruebas
+
+### Suite automatizada
+
+Enciende Docker y ejecuta desde la raíz del repositorio.
 
 ```powershell
 cd backend
 .\mvnw.cmd verify
 ```
 
-En Linux o macOS, usa `./mvnw verify` en `backend/`. La suite levanta un PostgreSQL temporal con Testcontainers y verifica la API mediante MockMvc.
+En Linux o macOS ejecuta `sh ./mvnw verify` desde `backend/`. Testcontainers inicia un PostgreSQL 16 temporal. La suite incluye 58 pruebas con MockMvc y pruebas unitarias de `/health`. [Pruebas de Java](./backend/src/test/java/com/sena/crud)
 
-Las pruebas cubren el CRUD de ambos recursos, la búsqueda, los límites, los tipos JSON, las actualizaciones parciales, la unicidad de los correos en PostgreSQL y el acceso del cliente web por CORS.
+La suite cubre ambos recursos, la búsqueda, los límites de campos, las actualizaciones parciales y los errores HTTP. Las pruebas de límites cubren cuotas, solicitudes simultáneas, tamaño del cuerpo y el encabezado `Retry-After`. La suite también comprueba la unicidad del correo en PostgreSQL y el acceso del cliente web local por CORS.
 
-Para la carga, arranca la API en local con una base PostgreSQL desechable. Desde la raíz del repositorio, ejecuta:
+### Carga HTTP
 
-```bash
-python prueba_estres.py --puerto 8080 --ciclos 1200 --trabajadores 48
+En una terminal nueva de PowerShell, crea un PostgreSQL desechable y espera a que `pg_isready` muestre `accepting connections`.
+
+```powershell
+docker run --rm --name sena-estres-java -e POSTGRES_DB=sena_estres -e POSTGRES_USER=sena_pruebas -e POSTGRES_PASSWORD=local_pruebas -p 127.0.0.1:5543:5432 -d postgres:16-alpine
+docker exec sena-estres-java pg_isready -h 127.0.0.1 -U sena_pruebas -d sena_estres
 ```
 
-Cada ciclo crea, consulta, busca, actualiza y elimina un registro sintético. El script comprueba rechazos esperados, altas simultáneas con datos duplicados y dos cambios concurrentes al mismo registro. Al terminar informa códigos HTTP, latencias p50/p95/p99 y fallos. Solo conecta a `127.0.0.1` e intenta limpiar los registros que creó.
+En la misma terminal, desde la raíz del repositorio, arranca una instancia de prueba con esa base.
 
-La suite actual tiene 51 pruebas automatizadas. La primera ejecución de carga con Spring Boot y PostgreSQL 16 procesó 9.754 solicitudes en 37,32 s con 48 trabajadores y cero fallos. El percentil 95 fue de 451,6 ms en ese equipo.
+```powershell
+cd backend
+$env:DB_HOST = "127.0.0.1"
+$env:DB_PORT = "5543"
+$env:DB_NAME = "sena_estres"
+$env:DB_USER = "sena_pruebas"
+$env:DB_PASSWORD = "local_pruebas"
+# Cuotas para la instancia temporal de carga
+$env:API_RATE_WINDOW_SECONDS = "60"
+$env:API_READS_PER_CLIENT = "15000"
+$env:API_WRITES_PER_CLIENT = "15000"
+$env:API_READS_GLOBAL = "20000"
+$env:API_WRITES_GLOBAL = "20000"
+.\mvnw.cmd -DskipTests package
+java -jar target/crud-0.0.1-SNAPSHOT.jar --server.address=127.0.0.1 --server.port=18080
+```
 
-En la segunda revisión, 32 trabajadores completaron 4.106 solicitudes con cero fallos y un percentil 95 de 317,8 ms.
+En Linux o macOS, define las mismas variables con `export` y ejecuta `sh ./mvnw -DskipTests package` antes del comando `java`. Cuando `http://127.0.0.1:18080/health` devuelva `UP`, abre otra terminal y ejecuta desde la raíz del repositorio.
 
-Al arrancar, el backend crea un índice único para el correo sin distinguir mayúsculas. Si una base antigua contiene correos duplicados que solo difieren en mayúsculas, concilia esos registros antes de arrancar la versión nueva.
+```bash
+python prueba_estres.py --puerto 18080 --ciclos 500 --trabajadores 32
+```
+
+El script crea, consulta, busca, actualiza y elimina registros sintéticos. Comprueba altas duplicadas y cambios simultáneos al mismo registro, e informa los códigos HTTP, los fallos y las latencias. Al terminar, detén la API con `Ctrl+C` y ejecuta `docker stop sena-estres-java` para retirar el contenedor temporal. Cierra la terminal de la API para descartar sus variables de entorno. [Script de carga](./prueba_estres.py)
+
+Resultados de carga medidos antes de agregar las cuotas con PostgreSQL 16 y Spring Boot. El p95 indica el tiempo dentro del que respondió el 95 % de las solicitudes. Usa `--ciclos 1200 --trabajadores 48` para repetir la configuración de la primera fila.
+
+| Trabajadores | Solicitudes HTTP | Fallos | p95 |
+|---:|---:|---:|---:|
+| 48 | 9.754 | 0 | 451,6 ms |
+| 32 | 4.106 | 0 | 317,8 ms |
+
+## Arquitectura
+
+| Capa | Código | Responsabilidad |
+|---|---|---|
+| Presentación | [`front-end/`](./front-end) | HTML, CSS y JavaScript. Los formularios consumen la API por HTTP. |
+| Aplicación | [`controller/`](./backend/src/main/java/com/sena/crud/controller) | Rutas REST, validación del JSON y manejo de las operaciones CRUD. |
+| Datos | [`model/`](./backend/src/main/java/com/sena/crud/model) y [`repository/`](./backend/src/main/java/com/sena/crud/repository) | Entidades JPA, consultas Spring Data y persistencia en PostgreSQL. |
+
+El backend confirma la unicidad del correo con un índice sobre `LOWER(correo)`. Al iniciar con una base antigua, resuelve cualquier duplicado que solo difiera en mayúsculas antes de crear el índice.

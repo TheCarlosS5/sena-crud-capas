@@ -56,6 +56,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                     : "Los datos de la solicitud no son válidos.";
             case 404 -> "El recurso solicitado no existe.";
             case 405 -> "El método HTTP no está permitido para este recurso.";
+            case 413 -> "El cuerpo de la solicitud supera el tamaño permitido.";
             case 415 -> "El formato del contenido no es compatible.";
             default -> status.is5xxServerError() ? "Error interno en el servidor." : "No se pudo procesar la solicitud.";
         };
