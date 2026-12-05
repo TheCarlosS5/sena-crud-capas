@@ -16,6 +16,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 public final class ApiInput {
 
+    private static final int MAX_SEARCH_CHARS = 200;
     private static final ZoneId BOGOTA = ZoneId.of("America/Bogota");
     private static final Pattern INVISIBLES = Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Zl}\\p{Zp}]");
     private static final Pattern ESPACIOS_EXTREMOS = Pattern.compile("(?U)^\\s+|\\s+$");
@@ -100,7 +101,12 @@ public final class ApiInput {
         if (INVISIBLES.matcher(value).find()) {
             throw new Invalid("El texto contiene caracteres de control o invisibles.", Map.of());
         }
-        return Normalizer.normalize(ESPACIOS_EXTREMOS.matcher(value).replaceAll(""), Normalizer.Form.NFC);
+        String normalized = Normalizer.normalize(ESPACIOS_EXTREMOS.matcher(value).replaceAll(""), Normalizer.Form.NFC);
+        if (normalized.codePointCount(0, normalized.length()) > MAX_SEARCH_CHARS) {
+            String message = "La búsqueda admite hasta " + MAX_SEARCH_CHARS + " caracteres.";
+            throw new Invalid(message, Map.of("texto", message));
+        }
+        return normalized;
     }
 
     static String escaparLike(String value) {

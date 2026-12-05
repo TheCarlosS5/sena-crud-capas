@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.HashMap;
@@ -33,7 +34,10 @@ import tools.jackson.databind.json.JsonMapper;
         "spring.datasource.driver-class-name=org.testcontainers.jdbc.ContainerDatabaseDriver",
         "spring.datasource.username=test",
         "spring.datasource.password=test",
-        "spring.jpa.hibernate.ddl-auto=create"
+        "spring.jpa.hibernate.ddl-auto=create",
+        "sena.api.limits.window-seconds=60",
+        "sena.api.limits.writes-per-client=120",
+        "sena.api.limits.body-bytes=16384"
 })
 @AutoConfigureMockMvc
 class CrudApplicationTests {
@@ -273,6 +277,55 @@ class CrudApplicationTests {
                 .andExpect(status().isUnsupportedMediaType());
         mvc.perform(delete(ruta)).andExpect(status().isMethodNotAllowed())
                 .andExpect(header().string("Allow", containsString("GET")));
+    }
+
+    @Test
+    void limitaEscriturasPorClienteYExponeTiempoDeEspera() throws Exception {
+        String client = "192.0.2.50";
+        for (int i = 0; i < 120; i++) {
+            mvc.perform(post(PROGRAMAS).contentType(MediaType.APPLICATION_JSON).content("{}")
+                            .with(request -> { request.setRemoteAddr(client); return request; }))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(post(PROGRAMAS).contentType(MediaType.APPLICATION_JSON).content("{}")
+                        .with(request -> { request.setRemoteAddr(client); return request; })
+                        .header("X-Forwarded-For", "192.0.2.51")
+                        .header("Origin", "http://localhost:5500"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", org.hamcrest.Matchers.matchesPattern("[1-9][0-9]*")))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5500"))
+                .andExpect(header().string("Access-Control-Expose-Headers", containsString("Retry-After")))
+                .andExpect(jsonPath("$.message").isString());
+        mvc.perform(get(PROGRAMAS).with(request -> { request.setRemoteAddr(client); return request; }))
+                .andExpect(status().isOk());
+        mvc.perform(get("/health").with(request -> { request.setRemoteAddr(client); return request; }))
+                .andExpect(status().isOk());
+        mvc.perform(options(PROGRAMAS)
+                        .with(request -> { request.setRemoteAddr(client); return request; })
+                        .header("Origin", "http://localhost:5500")
+                        .header("Access-Control-Request-Method", "POST"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void limitaElCuerpoPorBytesYAdmiteElTamanioExacto() throws Exception {
+        String json = mapper.writeValueAsString(PROGRAMA);
+        String cuerpo = json + " ".repeat(16384 - json.getBytes(StandardCharsets.UTF_8).length);
+        mvc.perform(post(PROGRAMAS).contentType(MediaType.APPLICATION_JSON).content(cuerpo + " "))
+                .andExpect(status().is(413))
+                .andExpect(jsonPath("$.message").isString());
+        mvc.perform(post(PROGRAMAS).contentType(MediaType.APPLICATION_JSON).content(cuerpo))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void limitaLaBusquedaPorCaracteres() throws Exception {
+        mvc.perform(get(PROGRAMAS + "/buscar").param("texto", "ñ".repeat(200)))
+                .andExpect(status().isOk());
+        mvc.perform(get(APRENDICES + "/buscar").param("texto", "ñ".repeat(201)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fields.texto").isString());
     }
 
     @Test
