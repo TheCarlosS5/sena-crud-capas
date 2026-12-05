@@ -8,30 +8,32 @@ import java.util.function.LongSupplier;
 
 final class ApiRateLimiter {
 
+    enum Group { READ, WRITE, HEALTH }
+
     private final long windowNanos;
     private final LongSupplier clock;
-    private final Quota reads;
-    private final Quota writes;
+    private final Map<Group, Quota> quotas;
     private long windowStart;
 
     ApiRateLimiter(ApiLimitSettings settings, LongSupplier clock) {
         this.clock = clock;
         windowNanos = Duration.ofSeconds(settings.windowSeconds()).toNanos();
-        reads = new Quota(settings.readsPerClient(), settings.readsGlobal());
-        writes = new Quota(settings.writesPerClient(), settings.writesGlobal());
+        quotas = Map.of(
+                Group.READ, new Quota(settings.readsPerClient(), settings.readsGlobal()),
+                Group.WRITE, new Quota(settings.writesPerClient(), settings.writesGlobal()),
+                Group.HEALTH, new Quota(settings.healthPerClient(), settings.healthGlobal()));
         windowStart = clock.getAsLong();
     }
 
-    synchronized long retryAfter(String client, boolean write) {
+    synchronized long retryAfter(String client, Group group) {
         long now = clock.getAsLong();
         long elapsed = now - windowStart;
         if (elapsed >= windowNanos) {
             windowStart = now;
             elapsed = 0;
-            reads.reset();
-            writes.reset();
+            quotas.values().forEach(Quota::reset);
         }
-        Quota quota = write ? writes : reads;
+        Quota quota = quotas.get(group);
         return quota.admit(client) ? 0 : 1 + TimeUnit.NANOSECONDS.toSeconds(windowNanos - elapsed - 1);
     }
 

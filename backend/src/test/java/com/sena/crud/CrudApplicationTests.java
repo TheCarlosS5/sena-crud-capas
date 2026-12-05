@@ -37,7 +37,8 @@ import tools.jackson.databind.json.JsonMapper;
         "spring.jpa.hibernate.ddl-auto=create",
         "sena.api.limits.window-seconds=60",
         "sena.api.limits.writes-per-client=120",
-        "sena.api.limits.body-bytes=16384"
+        "sena.api.limits.body-bytes=16384",
+        "sena.api.limits.health-per-client=2"
 })
 @AutoConfigureMockMvc
 class CrudApplicationTests {
@@ -326,6 +327,61 @@ class CrudApplicationTests {
         mvc.perform(get(APRENDICES + "/buscar").param("texto", "ñ".repeat(201)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fields.texto").isString());
+    }
+
+    @Test
+    void protegeLaSaludConUnaCuotaIndependiente() throws Exception {
+        String client = "192.0.2.70";
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(get("/health").with(request -> { request.setRemoteAddr(client); return request; }))
+                    .andExpect(status().isOk());
+        }
+        mvc.perform(get("/health").with(request -> { request.setRemoteAddr(client); return request; }))
+                .andExpect(status().isTooManyRequests()).andExpect(header().exists("Retry-After"));
+        mvc.perform(get(PROGRAMAS).with(request -> { request.setRemoteAddr(client); return request; }))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void postgresTieneTiemposDeConsultaYDeBloqueoAcotados() {
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject("SHOW statement_timeout", String.class))
+                .isEqualTo("5s");
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject("SHOW lock_timeout", String.class))
+                .isEqualTo("2s");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {APRENDICES, PROGRAMAS})
+    void paginaListadosYBusquedasConLimitesEstrictos(String ruta) throws Exception {
+        if (ruta.equals(PROGRAMAS)) {
+            jdbc.update("""
+                    INSERT INTO programas (nombre, codigo, nivel, duracion, estado)
+                    SELECT 'Programa de prueba', n::text, 'Técnico', 12, true
+                    FROM generate_series(1001, 1102) AS n
+                    """);
+        } else {
+            jdbc.update("""
+                    INSERT INTO aprendices (documento, nombres, apellidos, correo, telefono, fecha_nacimiento, ciudad, estado)
+                    SELECT (99000 + n)::text, 'Lucía', 'Prueba', 'persona' || n || '@example.com',
+                           '3000000001', DATE '2000-01-01', 'Neiva', 'Activo'
+                    FROM generate_series(1, 102) AS n
+                    """);
+        }
+
+        mvc.perform(get(ruta).header("Origin", "http://localhost:5500"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(100))
+                .andExpect(header().string("X-Siguiente-Id", "100"))
+                .andExpect(header().string("Access-Control-Expose-Headers", containsString("X-Siguiente-Id")));
+        mvc.perform(get(ruta).param("despuesDe", "100"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(101)).andExpect(header().doesNotExist("X-Siguiente-Id"));
+        mvc.perform(get(ruta + "/buscar").param("texto", "prueba").param("limite", "2").param("despuesDe", "99"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].id").value(100)).andExpect(header().string("X-Siguiente-Id", "101"));
+        mvc.perform(get(ruta).param("limite", "101"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fields.limite").isString());
+        mvc.perform(get(ruta).param("despuesDe", "-1"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fields.despuesDe").isString());
     }
 
     @Test

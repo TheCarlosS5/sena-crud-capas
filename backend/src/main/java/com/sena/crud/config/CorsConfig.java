@@ -19,7 +19,7 @@ public class CorsConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(limits).addPathPatterns("/api/**");
+        registry.addInterceptor(limits).addPathPatterns("/api/**", "/health");
     }
 
     @Override
@@ -28,6 +28,6 @@ public class CorsConfig implements WebMvcConfigurer {
                 .allowedOriginPatterns("http://localhost:*", "http://127.0.0.1:*", "null")
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
-                .exposedHeaders(HttpHeaders.RETRY_AFTER);
+                .exposedHeaders(HttpHeaders.RETRY_AFTER, "X-Siguiente-Id");
     }
 }

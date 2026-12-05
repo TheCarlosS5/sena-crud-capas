@@ -6,12 +6,15 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
@@ -64,6 +67,17 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             log.error("Error al procesar la solicitud de la API.", ex);
         }
         return super.handleExceptionInternal(ex, Map.of("message", message), headers, status, request);
+    }
+
+    @ExceptionHandler({
+            TransientDataAccessException.class, DataAccessResourceFailureException.class,
+            CannotCreateTransactionException.class
+    })
+    public ResponseEntity<Map<String, Object>> handleDatabaseUnavailable(Exception ex) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, "1")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(Map.of("message", "La base de datos está temporalmente ocupada o sin conexión."));
     }
 
     @ExceptionHandler(Exception.class)
