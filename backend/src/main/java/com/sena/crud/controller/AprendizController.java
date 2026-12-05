@@ -9,6 +9,7 @@ import java.util.Map;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.node.ObjectNode;
 
 @RestController
 @RequestMapping("/api/aprendices")
@@ -37,110 +39,83 @@ public class AprendizController {
 
     @GetMapping("/buscar")
     public List<Aprendiz> buscar(@RequestParam(defaultValue = "") String texto) {
-        String filtro = texto.trim();
-        if (filtro.isEmpty()) {
-            return listar();
-        }
-        return repository.buscarPorTexto(filtro);
+        String filtro = ApiInput.filtro(texto);
+        return filtro.isEmpty() ? listar() : repository.buscarPorTexto(ApiInput.escaparLike(filtro));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<?> obtenerPorId(@PathVariable Long id) {
-        Aprendiz aprendiz = repository.findById(id).orElse(null);
-        if (aprendiz == null) {
-            return notFound(id);
-        }
-        return ResponseEntity.ok(aprendiz);
+    public ResponseEntity<?> obtenerPorId(@PathVariable String id) {
+        long registroId = ApiInput.id(id);
+        Aprendiz aprendiz = repository.findById(registroId).orElse(null);
+        return aprendiz == null ? notFound(registroId) : ResponseEntity.ok(aprendiz);
     }
 
     @PostMapping
-    public ResponseEntity<?> crear(@RequestBody Aprendiz payload) {
-        payload.setId(null);
-        payload.normalizar();
-
-        Map<String, String> errores = validar(payload, null);
-        if (!errores.isEmpty()) {
-            return badRequest(errores);
+    public ResponseEntity<?> crear(@RequestBody ObjectNode datos) {
+        Aprendiz payload = ApiInput.aprendiz(datos, false);
+        if (payload.getEstado() == null) {
+            payload.setEstado("Activo");
         }
+        verificarUnicidad(payload, null);
         return ResponseEntity.status(HttpStatus.CREATED).body(repository.save(payload));
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<?> actualizar(@PathVariable Long id, @RequestBody Aprendiz payload) {
-        return guardarCambios(id, payload, false);
+    @Transactional
+    public ResponseEntity<?> actualizar(@PathVariable String id, @RequestBody ObjectNode datos) {
+        return guardarCambios(ApiInput.id(id), datos, false);
     }
 
     @PatchMapping("/{id}")
-    public ResponseEntity<?> actualizarParcial(@PathVariable Long id, @RequestBody Aprendiz payload) {
-        return guardarCambios(id, payload, true);
+    @Transactional
+    public ResponseEntity<?> actualizarParcial(@PathVariable String id, @RequestBody ObjectNode datos) {
+        return guardarCambios(ApiInput.id(id), datos, true);
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> eliminar(@PathVariable Long id) {
-        if (!repository.existsById(id)) {
-            return notFound(id);
+    @Transactional
+    public ResponseEntity<?> eliminar(@PathVariable String id) {
+        long registroId = ApiInput.id(id);
+        Aprendiz actual = repository.findForUpdate(registroId).orElse(null);
+        if (actual == null) {
+            return notFound(registroId);
         }
-        repository.deleteById(id);
-        return ResponseEntity.ok(Map.of("message", "Aprendiz eliminado correctamente.", "id", id));
+        repository.delete(actual);
+        return ResponseEntity.ok(Map.of("message", "Aprendiz eliminado correctamente.", "id", registroId));
     }
 
-    private ResponseEntity<?> guardarCambios(Long id, Aprendiz payload, boolean soloEnviados) {
-        Aprendiz actual = repository.findById(id).orElse(null);
+    private ResponseEntity<?> guardarCambios(long id, ObjectNode datos, boolean parcial) {
+        Aprendiz actual = repository.findForUpdate(id).orElse(null);
         if (actual == null) {
             return notFound(id);
         }
 
-        actual.copiarDesde(payload, soloEnviados);
-        actual.normalizar();
-
-        Map<String, String> errores = validar(actual, id);
-        if (!errores.isEmpty()) {
-            return badRequest(errores);
-        }
-        return ResponseEntity.ok(repository.save(actual));
+        Aprendiz payload = ApiInput.aprendiz(datos, parcial);
+        verificarUnicidad(payload, id);
+        actual.copiarDesde(payload, parcial);
+        repository.flush();
+        return ResponseEntity.ok(actual);
     }
 
-    private Map<String, String> validar(Aprendiz item, Long idActual) {
+    private void verificarUnicidad(Aprendiz item, Long id) {
         Map<String, String> errores = new LinkedHashMap<>();
-        if (estaVacio(item.getDocumento())) errores.put("documento", "El documento es obligatorio.");
-        if (estaVacio(item.getNombres())) errores.put("nombres", "Los nombres son obligatorios.");
-        if (estaVacio(item.getApellidos())) errores.put("apellidos", "Los apellidos son obligatorios.");
-        if (estaVacio(item.getCorreo())) errores.put("correo", "El correo es obligatorio.");
-        if (estaVacio(item.getTelefono())) errores.put("telefono", "El teléfono es obligatorio.");
-        if (item.getFechaNacimiento() == null) errores.put("fechaNacimiento", "La fecha de nacimiento es obligatoria.");
-        if (estaVacio(item.getCiudad())) errores.put("ciudad", "La ciudad es obligatoria.");
-
-        if (!errores.isEmpty()) {
-            return errores;
-        }
-
-        boolean documentoExiste = idActual == null
+        if (item.getDocumento() != null && (id == null
                 ? repository.existsByDocumento(item.getDocumento())
-                : repository.existsByDocumentoAndIdNot(item.getDocumento(), idActual);
-        if (documentoExiste) {
+                : repository.existsByDocumentoAndIdNot(item.getDocumento(), id))) {
             errores.put("documento", "Este número de documento ya está registrado.");
         }
-
-        boolean correoExiste = idActual == null
+        if (item.getCorreo() != null && (id == null
                 ? repository.existsByCorreoIgnoreCase(item.getCorreo())
-                : repository.existsByCorreoIgnoreCaseAndIdNot(item.getCorreo(), idActual);
-        if (correoExiste) {
+                : repository.existsByCorreoIgnoreCaseAndIdNot(item.getCorreo(), id))) {
             errores.put("correo", "Este correo ya está registrado.");
         }
-        return errores;
+        if (!errores.isEmpty()) {
+            throw new ApiInput.Invalid(errores.values().iterator().next(), errores);
+        }
     }
 
-    private boolean estaVacio(String valor) {
-        return valor == null || valor.isBlank();
-    }
-
-    private ResponseEntity<?> notFound(Long id) {
+    private ResponseEntity<?> notFound(long id) {
         return GlobalExceptionHandler.buildError(
                 HttpStatus.NOT_FOUND, "No se encontró el aprendiz con id " + id + ".", null);
-    }
-
-    private ResponseEntity<?> badRequest(Map<String, String> errores) {
-        String primerMensaje = errores.values().iterator().next();
-        return GlobalExceptionHandler.buildError(HttpStatus.BAD_REQUEST, primerMensaje, errores);
     }
 }
