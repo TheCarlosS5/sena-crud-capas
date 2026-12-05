@@ -1,28 +1,37 @@
 package com.sena.crud.repository;
 
 import com.sena.crud.model.Aprendiz;
+import jakarta.persistence.LockModeType;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 @Repository
 public interface AprendizRepository extends JpaRepository<Aprendiz, Long> {
 
-    boolean existsByDocumento(String documento);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM Aprendiz a WHERE a.id = :id")
+    Optional<Aprendiz> findForUpdate(@Param("id") long id);
 
-    boolean existsByCorreoIgnoreCase(String correo);
+    boolean existsByDocumento(String documento);
 
     boolean existsByDocumentoAndIdNot(String documento, Long id);
 
-    boolean existsByCorreoIgnoreCaseAndIdNot(String correo, Long id);
+    @Query("SELECT COUNT(a) > 0 FROM Aprendiz a WHERE LOWER(a.correo) = LOWER(:correo)")
+    boolean existsByCorreoIgnoreCase(@Param("correo") String correo);
+
+    @Query("SELECT COUNT(a) > 0 FROM Aprendiz a WHERE LOWER(a.correo) = LOWER(:correo) AND a.id <> :id")
+    boolean existsByCorreoIgnoreCaseAndIdNot(@Param("correo") String correo, @Param("id") Long id);
 
     @Query("SELECT a FROM Aprendiz a WHERE "
-            + "LOWER(a.nombres) LIKE LOWER(CONCAT('%', :texto, '%')) OR "
-            + "LOWER(a.apellidos) LIKE LOWER(CONCAT('%', :texto, '%')) OR "
-            + "LOWER(CONCAT(a.nombres, ' ', a.apellidos)) LIKE LOWER(CONCAT('%', :texto, '%')) OR "
-            + "LOWER(a.documento) LIKE LOWER(CONCAT('%', :texto, '%')) "
+            + "LOWER(a.nombres) LIKE LOWER(CONCAT('%', :texto, '%')) ESCAPE '!' OR "
+            + "LOWER(a.apellidos) LIKE LOWER(CONCAT('%', :texto, '%')) ESCAPE '!' OR "
+            + "LOWER(CONCAT(a.nombres, ' ', a.apellidos)) LIKE LOWER(CONCAT('%', :texto, '%')) ESCAPE '!' OR "
+            + "LOWER(a.documento) LIKE LOWER(CONCAT('%', :texto, '%')) ESCAPE '!' "
             + "ORDER BY a.id ASC")
     List<Aprendiz> buscarPorTexto(@Param("texto") String texto);
 }

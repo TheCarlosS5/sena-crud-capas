@@ -1,19 +1,27 @@
 package com.sena.crud.exception;
 
+import com.sena.crud.controller.ApiInput;
+import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 @RestControllerAdvice
-public class GlobalExceptionHandler {
+public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
-    /** Formato estándar de error que entiende el front-end: { message, fields? }. */
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
     public static ResponseEntity<Map<String, Object>> buildError(
             HttpStatus status, String message, Map<String, String> fields) {
         Map<String, Object> body = new LinkedHashMap<>();
@@ -24,35 +32,42 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(status).body(body);
     }
 
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<Map<String, Object>> handleBadJson(HttpMessageNotReadableException ex) {
-        return buildError(
-                HttpStatus.BAD_REQUEST,
-                "Los datos enviados no tienen un formato JSON válido o tienen fechas/números incorrectos.",
-                null);
-    }
-
-    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    public ResponseEntity<Map<String, Object>> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
-        return buildError(
-                HttpStatus.BAD_REQUEST,
-                "El identificador o parámetro enviado en la URL no es válido.",
-                null);
+    @ExceptionHandler(ApiInput.Invalid.class)
+    public ResponseEntity<Map<String, Object>> handleBadInput(ApiInput.Invalid ex) {
+        return buildError(HttpStatus.BAD_REQUEST, ex.getMessage(), ex.getFields());
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<Map<String, Object>> handleDataIntegrity(DataIntegrityViolationException ex) {
-        return buildError(
-                HttpStatus.BAD_REQUEST,
-                "Ya existe un registro con ese dato único en la base de datos.",
-                null);
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql && "23505".equals(sql.getSQLState())) {
+                return buildError(HttpStatus.BAD_REQUEST, "Ya existe un registro con ese dato único.", null);
+            }
+        }
+        return handleGeneric(ex);
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleExceptionInternal(
+            Exception ex, Object body, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        String message = switch (status.value()) {
+            case 400 -> ex instanceof HttpMessageNotReadableException
+                    ? "Envía un objeto JSON válido."
+                    : "Los datos de la solicitud no son válidos.";
+            case 404 -> "El recurso solicitado no existe.";
+            case 405 -> "El método HTTP no está permitido para este recurso.";
+            case 415 -> "El formato del contenido no es compatible.";
+            default -> status.is5xxServerError() ? "Error interno en el servidor." : "No se pudo procesar la solicitud.";
+        };
+        if (status.is5xxServerError()) {
+            log.error("Error al procesar la solicitud de la API.", ex);
+        }
+        return super.handleExceptionInternal(ex, Map.of("message", message), headers, status, request);
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleGeneric(Exception ex) {
-        return buildError(
-                HttpStatus.INTERNAL_SERVER_ERROR,
-                "Error interno en el servidor: " + ex.getMessage(),
-                null);
+        log.error("Error al procesar la solicitud de la API.", ex);
+        return buildError(HttpStatus.INTERNAL_SERVER_ERROR, "Error interno en el servidor.", null);
     }
 }

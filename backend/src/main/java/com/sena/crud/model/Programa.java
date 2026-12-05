@@ -89,14 +89,6 @@ public class Programa {
         this.estado = estado;
     }
 
-    /** Elimina espacios sobrantes al inicio y al final de los campos de texto. */
-    public void normalizar() {
-        if (nombre != null) nombre = nombre.trim();
-        if (codigo != null) codigo = codigo.trim();
-        if (nivel != null) nivel = nivel.trim();
-        if (estado == null) estado = true;
-    }
-
     /** Copia los valores recibidos; en PATCH solo reemplaza los campos enviados. */
     public void copiarDesde(Programa datos, boolean soloEnviados) {
         if (!soloEnviados || datos.getNombre() != null) this.nombre = datos.getNombre();
