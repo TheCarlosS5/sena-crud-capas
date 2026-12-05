@@ -2,6 +2,18 @@
 
 Aplicación web completa organizada en tres capas independientes, migrada desde `json-server` a un backend real en **Java 17 + Spring Boot** conectado a **PostgreSQL en Docker** y consumido desde un cliente web en **HTML, CSS y JavaScript**.
 
+- **Repositorio GitHub:** https://github.com/TheCarlosS5/sena-crud-capas
+- **Informe paso a paso:** [Informe_Paso_a_Paso_Arquitectura_Capas.pdf](./Informe_Paso_a_Paso_Arquitectura_Capas.pdf)
+
+---
+
+## 0. Clonar el Repositorio
+
+```bash
+git clone https://github.com/TheCarlosS5/sena-crud-capas.git
+cd sena-crud-capas
+```
+
 ---
 
 ## 1. Estructura del Proyecto (Arquitectura por Capas)
