@@ -1,11 +1,11 @@
 package com.sena.crud.controller;
 
+import com.sena.crud.exception.GlobalExceptionHandler;
 import com.sena.crud.model.Aprendiz;
 import com.sena.crud.repository.AprendizRepository;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -31,157 +31,116 @@ public class AprendizController {
     }
 
     @GetMapping
-    public ResponseEntity<List<Aprendiz>> listar() {
-        return ResponseEntity.ok(repository.findAll(Sort.by(Sort.Direction.ASC, "id")));
+    public List<Aprendiz> listar() {
+        return repository.findAll(Sort.by(Sort.Direction.ASC, "id"));
     }
 
     @GetMapping("/buscar")
-    public ResponseEntity<List<Aprendiz>> buscar(@RequestParam(defaultValue = "") String texto) {
-        String filtro = texto == null ? "" : texto.trim();
+    public List<Aprendiz> buscar(@RequestParam(defaultValue = "") String texto) {
+        String filtro = texto.trim();
         if (filtro.isEmpty()) {
-            return ResponseEntity.ok(repository.findAll(Sort.by(Sort.Direction.ASC, "id")));
+            return listar();
         }
-        return ResponseEntity.ok(repository.buscarPorTexto(filtro));
+        return repository.buscarPorTexto(filtro);
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<?> obtenerPorId(@PathVariable Long id) {
-        Optional<Aprendiz> found = repository.findById(id);
-        if (found.isEmpty()) {
-            return errorResponse(HttpStatus.NOT_FOUND, "No se encontró el aprendiz con id " + id + ".", null);
+        Aprendiz aprendiz = repository.findById(id).orElse(null);
+        if (aprendiz == null) {
+            return notFound(id);
         }
-        return ResponseEntity.ok(found.get());
+        return ResponseEntity.ok(aprendiz);
     }
 
     @PostMapping
     public ResponseEntity<?> crear(@RequestBody Aprendiz payload) {
-        Map<String, String> fields = validateAndNormalize(payload, null, false);
-        if (!fields.isEmpty()) {
-            return errorResponse(HttpStatus.BAD_REQUEST, fields.values().iterator().next(), fields);
-        }
-        if (payload.getEstado() == null || payload.getEstado().isBlank()) {
-            payload.setEstado("Activo");
-        }
         payload.setId(null);
-        Aprendiz guardado = repository.save(payload);
-        return ResponseEntity.status(HttpStatus.CREATED).body(guardado);
+        payload.normalizar();
+
+        Map<String, String> errores = validar(payload, null);
+        if (!errores.isEmpty()) {
+            return badRequest(errores);
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(repository.save(payload));
     }
 
     @PutMapping("/{id}")
     public ResponseEntity<?> actualizar(@PathVariable Long id, @RequestBody Aprendiz payload) {
-        return applyUpdate(id, payload, false);
+        return guardarCambios(id, payload, false);
     }
 
     @PatchMapping("/{id}")
     public ResponseEntity<?> actualizarParcial(@PathVariable Long id, @RequestBody Aprendiz payload) {
-        return applyUpdate(id, payload, true);
+        return guardarCambios(id, payload, true);
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<?> eliminar(@PathVariable Long id) {
-        Optional<Aprendiz> found = repository.findById(id);
-        if (found.isEmpty()) {
-            return errorResponse(HttpStatus.NOT_FOUND, "No se encontró el aprendiz con id " + id + ".", null);
+        if (!repository.existsById(id)) {
+            return notFound(id);
         }
         repository.deleteById(id);
         return ResponseEntity.ok(Map.of("message", "Aprendiz eliminado correctamente.", "id", id));
     }
 
-    private ResponseEntity<?> applyUpdate(Long id, Aprendiz payload, boolean partial) {
-        Optional<Aprendiz> found = repository.findById(id);
-        if (found.isEmpty()) {
-            return errorResponse(HttpStatus.NOT_FOUND, "No se encontró el aprendiz con id " + id + ".", null);
+    private ResponseEntity<?> guardarCambios(Long id, Aprendiz payload, boolean soloEnviados) {
+        Aprendiz actual = repository.findById(id).orElse(null);
+        if (actual == null) {
+            return notFound(id);
         }
-        Aprendiz actual = found.get();
-        Aprendiz candidato = mergeCandidate(actual, payload, partial);
-        Map<String, String> fields = validateAndNormalize(candidato, id, false);
-        if (!fields.isEmpty()) {
-            return errorResponse(HttpStatus.BAD_REQUEST, fields.values().iterator().next(), fields);
+
+        actual.copiarDesde(payload, soloEnviados);
+        actual.normalizar();
+
+        Map<String, String> errores = validar(actual, id);
+        if (!errores.isEmpty()) {
+            return badRequest(errores);
         }
-        candidato.setId(id);
-        return ResponseEntity.ok(repository.save(candidato));
+        return ResponseEntity.ok(repository.save(actual));
     }
 
-    private Aprendiz mergeCandidate(Aprendiz actual, Aprendiz incoming, boolean partial) {
-        Aprendiz merged = new Aprendiz();
-        merged.setDocumento(incoming.getDocumento() != null || !partial ? incoming.getDocumento() : actual.getDocumento());
-        merged.setNombres(incoming.getNombres() != null || !partial ? incoming.getNombres() : actual.getNombres());
-        merged.setApellidos(incoming.getApellidos() != null || !partial ? incoming.getApellidos() : actual.getApellidos());
-        merged.setCorreo(incoming.getCorreo() != null || !partial ? incoming.getCorreo() : actual.getCorreo());
-        merged.setTelefono(incoming.getTelefono() != null || !partial ? incoming.getTelefono() : actual.getTelefono());
-        merged.setFechaNacimiento(incoming.getFechaNacimiento() != null || !partial ? incoming.getFechaNacimiento() : actual.getFechaNacimiento());
-        merged.setCiudad(incoming.getCiudad() != null || !partial ? incoming.getCiudad() : actual.getCiudad());
-        String estado = incoming.getEstado();
-        if (estado == null || estado.isBlank()) {
-            estado = actual.getEstado();
-        }
-        merged.setEstado(estado);
-        return merged;
-    }
+    private Map<String, String> validar(Aprendiz item, Long idActual) {
+        Map<String, String> errores = new LinkedHashMap<>();
+        if (estaVacio(item.getDocumento())) errores.put("documento", "El documento es obligatorio.");
+        if (estaVacio(item.getNombres())) errores.put("nombres", "Los nombres son obligatorios.");
+        if (estaVacio(item.getApellidos())) errores.put("apellidos", "Los apellidos son obligatorios.");
+        if (estaVacio(item.getCorreo())) errores.put("correo", "El correo es obligatorio.");
+        if (estaVacio(item.getTelefono())) errores.put("telefono", "El teléfono es obligatorio.");
+        if (item.getFechaNacimiento() == null) errores.put("fechaNacimiento", "La fecha de nacimiento es obligatoria.");
+        if (estaVacio(item.getCiudad())) errores.put("ciudad", "La ciudad es obligatoria.");
 
-    private Map<String, String> validateAndNormalize(Aprendiz item, Long existingId, boolean allowPartial) {
-        Map<String, String> errors = new LinkedHashMap<>();
-        if (item.getDocumento() != null) {
-            item.setDocumento(item.getDocumento().trim());
-        }
-        if (item.getNombres() != null) {
-            item.setNombres(item.getNombres().trim());
-        }
-        if (item.getApellidos() != null) {
-            item.setApellidos(item.getApellidos().trim());
-        }
-        if (item.getCorreo() != null) {
-            item.setCorreo(item.getCorreo().trim());
-        }
-        if (item.getTelefono() != null) {
-            item.setTelefono(item.getTelefono().trim());
-        }
-        if (item.getCiudad() != null) {
-            item.setCiudad(item.getCiudad().trim());
+        if (!errores.isEmpty()) {
+            return errores;
         }
 
-        if (!allowPartial) {
-            if (isBlank(item.getDocumento())) errors.put("documento", "El documento es obligatorio.");
-            if (isBlank(item.getNombres())) errors.put("nombres", "Los nombres son obligatorios.");
-            if (isBlank(item.getApellidos())) errors.put("apellidos", "Los apellidos son obligatorios.");
-            if (isBlank(item.getCorreo())) errors.put("correo", "El correo es obligatorio.");
-            if (isBlank(item.getTelefono())) errors.put("telefono", "El teléfono es obligatorio.");
-            if (item.getFechaNacimiento() == null) errors.put("fechaNacimiento", "La fecha de nacimiento es obligatoria.");
-            if (isBlank(item.getCiudad())) errors.put("ciudad", "La ciudad es obligatoria.");
-        }
-
-        if (!errors.isEmpty()) {
-            return errors;
-        }
-
-        boolean docTaken = existingId == null
+        boolean documentoExiste = idActual == null
                 ? repository.existsByDocumento(item.getDocumento())
-                : repository.existsByDocumentoAndIdNot(item.getDocumento(), existingId);
-        if (docTaken) {
-            errors.put("documento", "Este número de documento ya está registrado.");
+                : repository.existsByDocumentoAndIdNot(item.getDocumento(), idActual);
+        if (documentoExiste) {
+            errores.put("documento", "Este número de documento ya está registrado.");
         }
 
-        boolean emailTaken = existingId == null
+        boolean correoExiste = idActual == null
                 ? repository.existsByCorreoIgnoreCase(item.getCorreo())
-                : repository.existsByCorreoIgnoreCaseAndIdNot(item.getCorreo(), existingId);
-        if (emailTaken) {
-            errors.put("correo", "Este correo ya está registrado.");
+                : repository.existsByCorreoIgnoreCaseAndIdNot(item.getCorreo(), idActual);
+        if (correoExiste) {
+            errores.put("correo", "Este correo ya está registrado.");
         }
-
-        return errors;
+        return errores;
     }
 
-    private boolean isBlank(String value) {
-        return value == null || value.isBlank();
+    private boolean estaVacio(String valor) {
+        return valor == null || valor.isBlank();
     }
 
-    private ResponseEntity<Map<String, Object>> errorResponse(
-            HttpStatus status, String message, Map<String, String> fields) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("message", message);
-        if (fields != null && !fields.isEmpty()) {
-            body.put("fields", fields);
-        }
-        return ResponseEntity.status(status).body(body);
+    private ResponseEntity<?> notFound(Long id) {
+        return GlobalExceptionHandler.buildError(
+                HttpStatus.NOT_FOUND, "No se encontró el aprendiz con id " + id + ".", null);
+    }
+
+    private ResponseEntity<?> badRequest(Map<String, String> errores) {
+        String primerMensaje = errores.values().iterator().next();
+        return GlobalExceptionHandler.buildError(HttpStatus.BAD_REQUEST, primerMensaje, errores);
     }
 }

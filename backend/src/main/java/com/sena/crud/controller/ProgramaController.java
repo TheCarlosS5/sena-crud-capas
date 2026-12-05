@@ -1,11 +1,11 @@
 package com.sena.crud.controller;
 
+import com.sena.crud.exception.GlobalExceptionHandler;
 import com.sena.crud.model.Programa;
 import com.sena.crud.repository.ProgramaRepository;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -31,127 +31,108 @@ public class ProgramaController {
     }
 
     @GetMapping
-    public ResponseEntity<List<Programa>> listar() {
-        return ResponseEntity.ok(repository.findAll(Sort.by(Sort.Direction.ASC, "id")));
+    public List<Programa> listar() {
+        return repository.findAll(Sort.by(Sort.Direction.ASC, "id"));
     }
 
     @GetMapping("/buscar")
-    public ResponseEntity<List<Programa>> buscar(@RequestParam(defaultValue = "") String texto) {
-        String filtro = texto == null ? "" : texto.trim();
+    public List<Programa> buscar(@RequestParam(defaultValue = "") String texto) {
+        String filtro = texto.trim();
         if (filtro.isEmpty()) {
-            return ResponseEntity.ok(repository.findAll(Sort.by(Sort.Direction.ASC, "id")));
+            return listar();
         }
-        return ResponseEntity.ok(repository.buscarPorTexto(filtro));
+        return repository.buscarPorTexto(filtro);
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<?> obtenerPorId(@PathVariable Long id) {
-        Optional<Programa> found = repository.findById(id);
-        if (found.isEmpty()) {
-            return errorResponse(HttpStatus.NOT_FOUND, "No se encontró el programa con id " + id + ".", null);
+        Programa programa = repository.findById(id).orElse(null);
+        if (programa == null) {
+            return notFound(id);
         }
-        return ResponseEntity.ok(found.get());
+        return ResponseEntity.ok(programa);
     }
 
     @PostMapping
     public ResponseEntity<?> crear(@RequestBody Programa payload) {
-        Map<String, String> fields = validateAndNormalize(payload, null);
-        if (!fields.isEmpty()) {
-            return errorResponse(HttpStatus.BAD_REQUEST, fields.values().iterator().next(), fields);
-        }
-        if (payload.getEstado() == null) {
-            payload.setEstado(true);
-        }
         payload.setId(null);
-        Programa guardado = repository.save(payload);
-        return ResponseEntity.status(HttpStatus.CREATED).body(guardado);
+        payload.normalizar();
+
+        Map<String, String> errores = validar(payload, null);
+        if (!errores.isEmpty()) {
+            return badRequest(errores);
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(repository.save(payload));
     }
 
     @PutMapping("/{id}")
     public ResponseEntity<?> actualizar(@PathVariable Long id, @RequestBody Programa payload) {
-        return applyUpdate(id, payload, false);
+        return guardarCambios(id, payload, false);
     }
 
     @PatchMapping("/{id}")
     public ResponseEntity<?> actualizarParcial(@PathVariable Long id, @RequestBody Programa payload) {
-        return applyUpdate(id, payload, true);
+        return guardarCambios(id, payload, true);
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<?> eliminar(@PathVariable Long id) {
-        Optional<Programa> found = repository.findById(id);
-        if (found.isEmpty()) {
-            return errorResponse(HttpStatus.NOT_FOUND, "No se encontró el programa con id " + id + ".", null);
+        if (!repository.existsById(id)) {
+            return notFound(id);
         }
         repository.deleteById(id);
         return ResponseEntity.ok(Map.of("message", "Programa eliminado correctamente.", "id", id));
     }
 
-    private ResponseEntity<?> applyUpdate(Long id, Programa payload, boolean partial) {
-        Optional<Programa> found = repository.findById(id);
-        if (found.isEmpty()) {
-            return errorResponse(HttpStatus.NOT_FOUND, "No se encontró el programa con id " + id + ".", null);
+    private ResponseEntity<?> guardarCambios(Long id, Programa payload, boolean soloEnviados) {
+        Programa actual = repository.findById(id).orElse(null);
+        if (actual == null) {
+            return notFound(id);
         }
-        Programa actual = found.get();
-        Programa candidato = new Programa();
-        candidato.setNombre(payload.getNombre() != null || !partial ? payload.getNombre() : actual.getNombre());
-        candidato.setCodigo(payload.getCodigo() != null || !partial ? payload.getCodigo() : actual.getCodigo());
-        candidato.setNivel(payload.getNivel() != null || !partial ? payload.getNivel() : actual.getNivel());
-        candidato.setDuracion(payload.getDuracion() != null || !partial ? payload.getDuracion() : actual.getDuracion());
-        candidato.setEstado(payload.getEstado() != null ? payload.getEstado() : actual.getEstado());
 
-        Map<String, String> fields = validateAndNormalize(candidato, id);
-        if (!fields.isEmpty()) {
-            return errorResponse(HttpStatus.BAD_REQUEST, fields.values().iterator().next(), fields);
+        actual.copiarDesde(payload, soloEnviados);
+        actual.normalizar();
+
+        Map<String, String> errores = validar(actual, id);
+        if (!errores.isEmpty()) {
+            return badRequest(errores);
         }
-        candidato.setId(id);
-        return ResponseEntity.ok(repository.save(candidato));
+        return ResponseEntity.ok(repository.save(actual));
     }
 
-    private Map<String, String> validateAndNormalize(Programa item, Long existingId) {
-        Map<String, String> errors = new LinkedHashMap<>();
-        if (item.getNombre() != null) {
-            item.setNombre(item.getNombre().trim());
-        }
-        if (item.getCodigo() != null) {
-            item.setCodigo(item.getCodigo().trim());
-        }
-        if (item.getNivel() != null) {
-            item.setNivel(item.getNivel().trim());
-        }
-
-        if (isBlank(item.getNombre())) errors.put("nombre", "El nombre del programa es obligatorio.");
-        if (isBlank(item.getCodigo())) errors.put("codigo", "El código es obligatorio.");
-        if (isBlank(item.getNivel())) errors.put("nivel", "El nivel de formación es obligatorio.");
+    private Map<String, String> validar(Programa item, Long idActual) {
+        Map<String, String> errores = new LinkedHashMap<>();
+        if (estaVacio(item.getNombre())) errores.put("nombre", "El nombre del programa es obligatorio.");
+        if (estaVacio(item.getCodigo())) errores.put("codigo", "El código es obligatorio.");
+        if (estaVacio(item.getNivel())) errores.put("nivel", "El nivel de formación es obligatorio.");
         if (item.getDuracion() == null || item.getDuracion() <= 0) {
-            errors.put("duracion", "La duración debe ser mayor a 0 meses.");
+            errores.put("duracion", "La duración debe ser mayor a 0 meses.");
         }
 
-        if (!errors.isEmpty()) {
-            return errors;
+        if (!errores.isEmpty()) {
+            return errores;
         }
 
-        boolean codigoTaken = existingId == null
+        boolean codigoExiste = idActual == null
                 ? repository.existsByCodigo(item.getCodigo())
-                : repository.existsByCodigoAndIdNot(item.getCodigo(), existingId);
-        if (codigoTaken) {
-            errors.put("codigo", "Ya existe un programa con este código.");
+                : repository.existsByCodigoAndIdNot(item.getCodigo(), idActual);
+        if (codigoExiste) {
+            errores.put("codigo", "Ya existe un programa con este código.");
         }
-
-        return errors;
+        return errores;
     }
 
-    private boolean isBlank(String value) {
-        return value == null || value.isBlank();
+    private boolean estaVacio(String valor) {
+        return valor == null || valor.isBlank();
     }
 
-    private ResponseEntity<Map<String, Object>> errorResponse(
-            HttpStatus status, String message, Map<String, String> fields) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("message", message);
-        if (fields != null && !fields.isEmpty()) {
-            body.put("fields", fields);
-        }
-        return ResponseEntity.status(status).body(body);
+    private ResponseEntity<?> notFound(Long id) {
+        return GlobalExceptionHandler.buildError(
+                HttpStatus.NOT_FOUND, "No se encontró el programa con id " + id + ".", null);
+    }
+
+    private ResponseEntity<?> badRequest(Map<String, String> errores) {
+        String primerMensaje = errores.values().iterator().next();
+        return GlobalExceptionHandler.buildError(HttpStatus.BAD_REQUEST, primerMensaje, errores);
     }
 }
