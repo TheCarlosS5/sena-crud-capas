@@ -133,4 +133,27 @@ public class Aprendiz {
     public void setEstado(String estado) {
         this.estado = estado;
     }
+
+    /** Elimina espacios sobrantes al inicio y al final de los campos de texto. */
+    public void normalizar() {
+        if (documento != null) documento = documento.trim();
+        if (nombres != null) nombres = nombres.trim();
+        if (apellidos != null) apellidos = apellidos.trim();
+        if (correo != null) correo = correo.trim();
+        if (telefono != null) telefono = telefono.trim();
+        if (ciudad != null) ciudad = ciudad.trim();
+        if (estado == null || estado.isBlank()) estado = "Activo";
+    }
+
+    /** Copia los valores recibidos; en PATCH solo reemplaza los campos enviados. */
+    public void copiarDesde(Aprendiz datos, boolean soloEnviados) {
+        if (!soloEnviados || datos.getDocumento() != null) this.documento = datos.getDocumento();
+        if (!soloEnviados || datos.getNombres() != null) this.nombres = datos.getNombres();
+        if (!soloEnviados || datos.getApellidos() != null) this.apellidos = datos.getApellidos();
+        if (!soloEnviados || datos.getCorreo() != null) this.correo = datos.getCorreo();
+        if (!soloEnviados || datos.getTelefono() != null) this.telefono = datos.getTelefono();
+        if (!soloEnviados || datos.getFechaNacimiento() != null) this.fechaNacimiento = datos.getFechaNacimiento();
+        if (!soloEnviados || datos.getCiudad() != null) this.ciudad = datos.getCiudad();
+        if (datos.getEstado() != null && !datos.getEstado().isBlank()) this.estado = datos.getEstado();
+    }
 }
