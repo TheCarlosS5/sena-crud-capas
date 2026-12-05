@@ -6,7 +6,6 @@ import com.sena.crud.repository.AprendizRepository;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,14 +32,28 @@ public class AprendizController {
     }
 
     @GetMapping
-    public List<Aprendiz> listar() {
-        return repository.findAll(Sort.by(Sort.Direction.ASC, "id"));
+    public ResponseEntity<List<Aprendiz>> listar(@RequestParam(required = false) String despuesDe,
+            @RequestParam(required = false) String limite) {
+        ApiPage page = ApiPage.from(despuesDe, limite);
+        return listarPagina(page);
     }
 
     @GetMapping("/buscar")
-    public List<Aprendiz> buscar(@RequestParam(defaultValue = "") String texto) {
+    public ResponseEntity<List<Aprendiz>> buscar(@RequestParam(defaultValue = "") String texto,
+            @RequestParam(required = false) String despuesDe, @RequestParam(required = false) String limite) {
+        ApiPage page = ApiPage.from(despuesDe, limite);
         String filtro = ApiInput.filtro(texto);
-        return filtro.isEmpty() ? listar() : repository.buscarPorTexto(ApiInput.escaparLike(filtro));
+        if (filtro.isEmpty()) {
+            return listarPagina(page);
+        }
+        return page.response(
+                repository.buscarPorTexto(ApiInput.escaparLike(filtro), page.after(), page.queryLimit()),
+                Aprendiz::getId);
+    }
+
+    private ResponseEntity<List<Aprendiz>> listarPagina(ApiPage page) {
+        return page.response(repository.findByIdGreaterThanOrderByIdAsc(page.after(), page.queryLimit()),
+                Aprendiz::getId);
     }
 
     @GetMapping("/{id}")
