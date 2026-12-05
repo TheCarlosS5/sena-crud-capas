@@ -149,3 +149,19 @@ Luego abre en el navegador: `http://localhost:5500`.
 | `POST` | `/api/programas` | Crea un nuevo programa (`201 Created`) |
 | `PUT` | `/api/programas/{id}` | Actualiza un programa existente (`200 OK`) |
 | `DELETE` | `/api/programas/{id}` | Elimina un programa (`200 OK`) |
+
+---
+
+## 8. Ejecutar Todo el Stack desde Docker Hub
+
+También tienes las imágenes listas en Docker Hub bajo `thecarlos55`:
+- Backend Spring Boot: `thecarlos55/sena-crud-backend:latest` (y `:1.0`)
+- Front-End Nginx: `thecarlos55/sena-crud-frontend:latest` (y `:1.0`)
+
+Para levantar las tres capas completas (`postgres` + `backend` + `frontend`) con un solo comando usando [docker-compose.hub.yml](./docker-compose.hub.yml):
+
+```bash
+docker compose -f docker-compose.hub.yml up -d
+```
+
+Luego abre `http://localhost:5500` para el cliente web y `http://localhost:8080/health` para comprobar la API.
